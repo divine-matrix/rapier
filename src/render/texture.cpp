@@ -1,11 +1,13 @@
-#include "sabre/core/texture.h"
+#include "sabre/render/texture.h"
+#include "sabre/core/core.h"
 #include <cstdint>
 #include <iostream>
 #include <string>
+#include <sys/types.h>
 #include <vector>
 
 // Main namespace
-namespace sabre::core {
+namespace sabre::render {
 // Private namespace, so no other files can use stuff here
 namespace {
 
@@ -28,20 +30,20 @@ struct CoreQuadRenderer {
 CoreQuadRenderer gQuadRenderer{};
 
 // Converts sabre TextureFilterMode to glFilterMode
-GLenum toGlFilterMode(TextureFilterMode mode) {
+GLenum toGlFilterMode(sabre::core::TextureFilterMode mode) {
   switch (mode) {
-  case TextureFilterMode::LINEAR:
-  case TextureFilterMode::BILINEAR:
+  case sabre::core::TextureFilterMode::LINEAR:
+  case sabre::core::TextureFilterMode::BILINEAR:
     return GL_LINEAR;
-  case TextureFilterMode::NEAREST:
+  case sabre::core::TextureFilterMode::NEAREST:
   default:
     return GL_NEAREST;
   }
 }
 
 // Compiles shader from path
-GLuint compileShaderFromFile(const GlobalContext &gctx, GLenum shaderType,
-                             const char *shaderPath) {
+GLuint compileShaderFromFile(const sabre::core::GlobalContext &gctx,
+                             GLenum shaderType, const char *shaderPath) {
   // FIX: Load shader source using LoadFile
   const std::string sourceStr = LoadFile(gctx, shaderPath);
   // Checks whether loading returned nothing, and returns error if so
@@ -80,7 +82,7 @@ GLuint compileShaderFromFile(const GlobalContext &gctx, GLenum shaderType,
 }
 
 // Initializes the shared quad renderer if it has not yet been initialized
-bool ensureCoreQuadRenderer(const GlobalContext &gctx) {
+bool ensureCoreQuadRenderer(const sabre::core::GlobalContext &gctx) {
   // cancels if it is already initialized
   if (gQuadRenderer.initialized) {
     return true;
@@ -165,7 +167,8 @@ bool ensureCoreQuadRenderer(const GlobalContext &gctx) {
 }
 
 void initializeTextureObject(TextureRect &procTex, uint32_t width,
-                             uint32_t height, TextureFilterMode filterMode) {
+                             uint32_t height,
+                             sabre::core::TextureFilterMode filterMode) {
   procTex.width = width;
   procTex.height = height;
   procTex.filterMode = filterMode;
@@ -194,8 +197,11 @@ void initializeTextureObject(TextureRect &procTex, uint32_t width,
 
 } // namespace
 
-TextureRect CreateTextureRect(GlobalContext &gctx, TextureRectSystem &sys,
-                              uint32_t width, uint32_t height) {
+// Creates TextureRect object, adds to TextureRectSystem and registers with
+// OpenGL  FIX: Make this return only the ID in the TextureRectSystem
+TextureRect CreateTextureRect(sabre::core::GlobalContext &gctx,
+                              TextureRectSystem &sys, uint32_t width,
+                              uint32_t height) {
   // Initializes procTex
   TextureRect procTex;
   initializeTextureObject(procTex, width, height, gctx.defaultFilterMode);
@@ -262,8 +268,9 @@ void uploadTextureBuffer(TextureRectSystem &sys, uint32_t id) {
   sys.isDirty[id] = false;
 }
 
-void RenderProcTextureObject(const GlobalContext &gctx, SDL_Window *window,
-                             TextureRectSystem &sys, uint32_t id) {
+void RenderProcTextureObject(const sabre::core::GlobalContext &gctx,
+                             SDL_Window *window, TextureRectSystem &sys,
+                             uint32_t id) {
   if (!window || sys.width[id] == 0 || sys.height[id] == 0 ||
       sys.glTextureId[id] == 0) {
     return;
@@ -349,12 +356,79 @@ void destroyProcTextureObject(TextureRect &procTex) {
 }
 
 uint32_t getFreeTextureHandle(TextureRectSystem &sys) {
-  // holds free handle
-  uint32_t id = kInvalidHandle;
+  uint32_t handleId = kInvalidHandle;
 
-  // get any free, reusable handles, before issuing a brand new one
+  // Reuse a freed handle before issuing a new one from currentHandle
   if (!sys.freeHandles.empty()) {
+    handleId = sys.freeHandles.back();
+    sys.freeHandles.pop_back();
+  } else {
+    if (sys.currentHandle == kInvalidHandle) {
+      return kInvalidHandle;
+    }
+    handleId = sys.currentHandle;
+    ++sys.currentHandle;
   }
+
+  // Target the next dense SoA tail slot before pushing new texture data
+  const uint32_t newSlotIndex = static_cast<uint32_t>(sys.glTextureId.size());
+
+  // Grow handleToSlot to fit handleId and map it to newSlotIndex
+  if (handleId >= sys.handleToSlot.size()) {
+    sys.handleToSlot.resize(static_cast<size_t>(handleId) + 1, kInvalidSlot);
+  }
+  sys.handleToSlot[handleId] = newSlotIndex;
+
+  // Grow slotToHandle to fit newSlotIndex and map it back to handleId
+  if (newSlotIndex >= sys.slotToHandle.size()) {
+    sys.slotToHandle.resize(static_cast<size_t>(newSlotIndex) + 1,
+                            kInvalidHandle);
+  }
+  sys.slotToHandle[newSlotIndex] = handleId;
+
+  return handleId;
 }
 
-} // namespace sabre::core
+void releaseTextureHandle(TextureRectSystem &sys, uint32_t handle) {
+  if (handle >= sys.handleToSlot.size()) {
+    std::cerr << "releaseTextureHandle: Handle " << handle << " does not exist."
+              << std::endl;
+    return;
+  }
+
+  const uint32_t slot = sys.handleToSlot[handle];
+  if (slot == kInvalidSlot) {
+    return; // Already released; avoid double-free and invalid slot indexing
+  }
+
+  if (slot < sys.slotToHandle.size()) {
+    sys.slotToHandle[slot] = kInvalidHandle;
+  }
+  sys.handleToSlot[handle] = kInvalidSlot;
+  sys.freeHandles.push_back(handle);
+}
+// Gets slot associated with handle
+uint32_t getSlot(TextureRectSystem &sys, uint32_t handle) {
+  if (handle >= sys.handleToSlot.size()) {
+    sabre::log::error("Handle does not have correlated slot");
+    return kInvalidSlot;
+  }
+
+  const uint32_t slotIndex = sys.handleToSlot[handle];
+  if (slotIndex == kInvalidSlot || slotIndex >= sys.glTextureId.size()) {
+    return kInvalidSlot;
+  }
+
+  return slotIndex;
+}
+
+uint32_t getHandle(TextureRectSystem &texSystem, uint32_t slot) {
+  if (slot >= texSystem.slotToHandle.size()) {
+    return kInvalidHandle;
+  }
+
+  // Return the handle ID stored for this slot
+  return texSystem.slotToHandle[slot];
+}
+
+} // namespace sabre::render

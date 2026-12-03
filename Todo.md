@@ -1,0 +1,6 @@
+- [ ] Refactor codebase, so everything to do with rendering is in the render folder (partially)
+- [ ] Make CreateTextureRect also grab a handle, and return that instead of TextureRect
+- [ ] Fully deprecate TextureRect
+- [ ] Fix old naming conventions, and replace with new ones
+- [ ] Create roadmap
+- [ ] Create YouTube videos

@@ -6,7 +6,12 @@
 #include <cstdint>
 #include <iostream>
 
+// NOTE: This entire example script is deprecated and DOES NOT WORK, do not run
+// this.
+
 int main() {
+  sabre::log::warn("This entire example script is deprecated and DOES NOT "
+                   "WORK, do not run this.");
   sabre::core::GlobalContext gctx;
   gctx.defaultFilterMode = sabre::core::TextureFilterMode::NEAREST;
   gctx.sdl_flags = SDL_INIT_VIDEO;

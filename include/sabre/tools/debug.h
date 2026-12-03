@@ -2,8 +2,8 @@
 #include "imgui.h"
 #include "imgui_impl_opengl3.h"
 #include "imgui_impl_sdl3.h"
-#include "sabre/core/texture.h"
-#include "sabre/core/window.h"
+#include "sabre/render/texture.h"
+#include "sabre/render/window.h"
 #include <SDL3/SDL.h>
 #include <cstdint>
 
@@ -21,8 +21,8 @@ struct DebugDrawState {
 };
 
 void draw(sabre::core::GlobalContext &gctx,
-          sabre::core::ProcTextureObject &procTex,
-          const PerfStats &perfStats, DebugDrawState &drawState);
+          sabre::core::ProcTextureObject &procTex, const PerfStats &perfStats,
+          DebugDrawState &drawState);
 
 // FIX: Convert SDL performance counter ticks to milliseconds
 inline double ticksToMs(uint64_t startTicks, uint64_t endTicks) {

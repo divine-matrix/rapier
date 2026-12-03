@@ -5,11 +5,12 @@
 #include <SDL3/SDL.h>
 #include <cstddef>
 #include <cstdint>
+#include <imgui.h>
 #include <limits>
 #include <utility>
 #include <vector>
 
-namespace sabre::core {
+namespace sabre::render {
 
 struct TextureBuffer {
   std::vector<uint32_t> buffer;
@@ -31,7 +32,7 @@ struct TextureRectSystem {
   std::vector<float> destheight;
   std::vector<uint32_t> width;
   std::vector<uint32_t> height;
-  std::vector<TextureFilterMode> filterMode;
+  std::vector<sabre::core::TextureFilterMode> filterMode;
   std::vector<bool> isDirty;
   // NOTE: Texture buffer stuff
   std::vector<TextureBuffer> buffers;
@@ -50,7 +51,7 @@ struct RenderRect {
 struct TextureRect {
   uint32_t width = 0;
   uint32_t height = 0;
-  TextureFilterMode filterMode = TextureFilterMode::NEAREST;
+  sabre::core::TextureFilterMode filterMode = sabre::core::TextureFilterMode::NEAREST;
   std::vector<uint32_t> textureBuffer;
   RenderRect renderRect{};
   GLuint glTextureId = 0;
@@ -58,16 +59,26 @@ struct TextureRect {
   uint32_t systemId;
 };
 
+// ===== System Dynamic Helper Function ======
+
 // Gets a free texture handle/id that can be used to access textures in a
 // TextureRectSystem
 uint32_t getFreeTextureHandle(TextureRectSystem &sys);
+// Deletes texture handle, and recycles it
+void releaseTextureHandle(TextureRectSystem &sys, uint32_t handle);
+// Returns a slot index based on handle
+uint32_t getSlot(TextureRectSystem &sys, uint32_t handle);
+// Returns handle based on slot index
+uint32_t getHandle(TextureRectSystem &sys, uint32_t slot);
 
-TextureRect CreateProcTextureObject(GlobalContext &gctx, uint32_t width,
-                                    uint32_t height);
+// ===== Other ======
 
-TextureRect CreateProcTextureObject(GlobalContext &gctx, uint32_t width,
+TextureRect CreateProcTextureObject(sabre::core::GlobalContext &gctx,
+                                    uint32_t width, uint32_t height);
+
+TextureRect CreateProcTextureObject(sabre::core::GlobalContext &gctx, uint32_t width,
                                     uint32_t height,
-                                    TextureFilterMode filterMode);
+                                    sabre::core::TextureFilterMode filterMode);
 
 TextureRect getData(uint32_t idx);
 
@@ -77,11 +88,11 @@ void setTextureBuffer(TextureRectSystem &sys, std::vector<uint32_t> buffer,
 void uploadTextureBuffer(TextureRectSystem &sys, uint32_t id);
 
 // FIX: Passed GlobalContext so shaders can be loaded via LoadFile
-void RenderProcTextureObject(const GlobalContext &gctx, SDL_Window *window,
+void RenderProcTextureObject(const sabre::core::GlobalContext &gctx, SDL_Window *window,
                              TextureRect &procTex);
 
 void shutdownProcTextureRenderer();
 
 void destroyProcTextureObject(TextureRect &procTex);
 
-} // namespace sabre::core
+} // namespace sabre::render

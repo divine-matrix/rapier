@@ -6,7 +6,7 @@ using WindowID = uint32_t;
 #include <SDL3/SDL.h> // Or <SDL2/SDL.h>
 #include <cstdint>
 
-namespace sabre::core {
+namespace sabre::render {
 
 struct Window {
   // Platform Identifiers

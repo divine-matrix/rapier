@@ -16,9 +16,28 @@ struct GlobalContext {
   std::string project_dir = "./";
 };
 
+struct Transform {
+  float x;
+  float y;
+  float rot;
+  float scaleX;
+  float scaleY;
+};
+
 std::string LoadFile(GlobalContext gctx, const std::string &path);
 
 bool Init(GlobalContext &gctx);
 void Quit();
 
 } // namespace sabre::core
+
+namespace sabre::log {
+
+void error(std::string message);
+void error(std::string message, int code);
+
+void warn(std::string message);
+
+void info(std::string message);
+
+} // namespace sabre::log

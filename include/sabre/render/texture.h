@@ -73,12 +73,9 @@ uint32_t getHandle(TextureRectSystem &sys, uint32_t slot);
 
 // ===== Other ======
 
-TextureRect CreateProcTextureObject(sabre::core::GlobalContext &gctx,
-                                    uint32_t width, uint32_t height);
-
-TextureRect CreateProcTextureObject(sabre::core::GlobalContext &gctx, uint32_t width,
-                                    uint32_t height,
-                                    sabre::core::TextureFilterMode filterMode);
+uint32_t CreateTextureRect(sabre::core::GlobalContext &gctx,
+                           TextureRectSystem &sys, uint32_t width,
+                           uint32_t height);
 
 TextureRect getData(uint32_t idx);
 
@@ -87,9 +84,9 @@ void setTextureBuffer(TextureRectSystem &sys, std::vector<uint32_t> buffer,
 
 void uploadTextureBuffer(TextureRectSystem &sys, uint32_t id);
 
-// FIX: Passed GlobalContext so shaders can be loaded via LoadFile
-void RenderProcTextureObject(const sabre::core::GlobalContext &gctx, SDL_Window *window,
-                             TextureRect &procTex);
+void RenderProcTextureObject(const sabre::core::GlobalContext &gctx,
+                             SDL_Window *window, TextureRectSystem &sys,
+                             uint32_t id);
 
 void shutdownProcTextureRenderer();
 

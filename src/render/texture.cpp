@@ -197,26 +197,43 @@ void initializeTextureObject(TextureRect &procTex, uint32_t width,
 
 } // namespace
 
-// Creates TextureRect object, adds to TextureRectSystem and registers with
-// OpenGL  FIX: Make this return only the ID in the TextureRectSystem
-TextureRect CreateTextureRect(sabre::core::GlobalContext &gctx,
-                              TextureRectSystem &sys, uint32_t width,
-                              uint32_t height) {
-  // Initializes procTex
+// Creates a texture in the system and returns its handle.
+uint32_t CreateTextureRect(sabre::core::GlobalContext &gctx,
+                           TextureRectSystem &sys, uint32_t width,
+                           uint32_t height) {
+  const uint32_t handle = getFreeTextureHandle(sys);
+  if (handle == kInvalidHandle) {
+    return kInvalidHandle;
+  }
+
+  const uint32_t slot = getSlot(sys, handle);
   TextureRect procTex;
   initializeTextureObject(procTex, width, height, gctx.defaultFilterMode);
-  // Adds procTex's data to TextureRectSystem
-  sys.destwidth.push_back(procTex.renderRect.width);
-  sys.destheight.push_back(procTex.renderRect.height);
-  sys.destx.push_back(procTex.renderRect.x);
-  sys.desty.push_back(procTex.renderRect.y);
-  sys.filterMode.push_back(procTex.filterMode);
-  sys.glTextureId.push_back(procTex.glTextureId);
-  sys.width.push_back(procTex.width);
-  sys.height.push_back(procTex.height);
-  sys.height.push_back(procTex.height);
-  sys.isDirty.push_back(procTex.isDirty);
-  return procTex;
+
+  const size_t slotSize = static_cast<size_t>(slot) + 1;
+  sys.destx.resize(slotSize);
+  sys.desty.resize(slotSize);
+  sys.destwidth.resize(slotSize);
+  sys.destheight.resize(slotSize);
+  sys.width.resize(slotSize);
+  sys.height.resize(slotSize);
+  sys.filterMode.resize(slotSize);
+  sys.isDirty.resize(slotSize);
+  sys.buffers.resize(slotSize);
+  sys.glTextureId.resize(slotSize);
+  
+
+  sys.destx[slot] = procTex.renderRect.x;
+  sys.desty[slot] = procTex.renderRect.y;
+  sys.destwidth[slot] = procTex.renderRect.width;
+  sys.destheight[slot] = procTex.renderRect.height;
+  sys.width[slot] = procTex.width;
+  sys.height[slot] = procTex.height;
+  sys.filterMode[slot] = procTex.filterMode;
+  sys.isDirty[slot] = procTex.isDirty;
+  sys.buffers[slot].buffer = std::move(procTex.textureBuffer);
+  sys.glTextureId[slot] = procTex.glTextureId;
+  return handle;
 }
 
 // Deprecated
@@ -239,7 +256,14 @@ TextureRect CreateTextureRect(sabre::core::GlobalContext &gctx,
 // }
 
 void setTextureBuffer(TextureRectSystem &sys, std::vector<uint32_t> buffer,
-                      uint32_t idx) {
+                      uint32_t id) {
+  const uint32_t idx = getSlot(sys, id);
+  if (idx == kInvalidSlot || idx >= sys.buffers.size() ||
+      idx >= sys.isDirty.size()) {
+    sabre::log::error("setTextureBuffer: Invalid texture handle");
+    return;
+  }
+
   // Checks if the buffer provided is the same size as the original buffer
   if (buffer.size() == sys.buffers[idx].buffer.size()) {
     sys.buffers[idx].buffer = buffer;
@@ -255,24 +279,42 @@ void setTextureBuffer(TextureRectSystem &sys, std::vector<uint32_t> buffer,
 }
 
 void uploadTextureBuffer(TextureRectSystem &sys, uint32_t id) {
-  if (!sys.isDirty[id] || sys.glTextureId[id] == 0 ||
-      sys.buffers[id].buffer.empty()) {
+  const uint32_t slot = getSlot(sys, id);
+  if (slot == kInvalidSlot || slot >= sys.isDirty.size() ||
+      slot >= sys.glTextureId.size() || slot >= sys.buffers.size() ||
+      slot >= sys.width.size() || slot >= sys.height.size()) {
+    sabre::log::error("uploadTextureBuffer: Invalid texture handle");
     return;
   }
 
-  glBindTexture(GL_TEXTURE_2D, sys.glTextureId[id]);
-  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei>(sys.width[id]),
-                  static_cast<GLsizei>(sys.height[id]), GL_RGBA,
-                  GL_UNSIGNED_BYTE, sys.buffers[id].buffer.data());
+  if (!sys.isDirty[slot] || sys.glTextureId[slot] == 0 ||
+      sys.buffers[slot].buffer.empty()) {
+    return;
+  }
+
+  glBindTexture(GL_TEXTURE_2D, sys.glTextureId[slot]);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0,
+                  static_cast<GLsizei>(sys.width[slot]),
+                  static_cast<GLsizei>(sys.height[slot]), GL_RGBA,
+                  GL_UNSIGNED_BYTE, sys.buffers[slot].buffer.data());
   glBindTexture(GL_TEXTURE_2D, 0);
-  sys.isDirty[id] = false;
+  sys.isDirty[slot] = false;
 }
 
 void RenderProcTextureObject(const sabre::core::GlobalContext &gctx,
                              SDL_Window *window, TextureRectSystem &sys,
                              uint32_t id) {
-  if (!window || sys.width[id] == 0 || sys.height[id] == 0 ||
-      sys.glTextureId[id] == 0) {
+  const uint32_t slot = getSlot(sys, id);
+  if (slot == kInvalidSlot || slot >= sys.width.size() ||
+      slot >= sys.height.size() || slot >= sys.glTextureId.size() ||
+      slot >= sys.destx.size() || slot >= sys.desty.size() ||
+      slot >= sys.destwidth.size() || slot >= sys.destheight.size()) {
+    sabre::log::error("RenderProcTextureObject: Invalid texture handle");
+    return;
+  }
+
+  if (!window || sys.width[slot] == 0 || sys.height[slot] == 0 ||
+      sys.glTextureId[slot] == 0) {
     return;
   }
 
@@ -292,12 +334,12 @@ void RenderProcTextureObject(const sabre::core::GlobalContext &gctx,
   const float screenWidth = static_cast<float>(pixelW);
   const float screenHeight = static_cast<float>(pixelH);
 
-  const float leftNdc = (sys.destx[id] / screenWidth) * 2.0f - 1.0f;
+  const float leftNdc = (sys.destx[slot] / screenWidth) * 2.0f - 1.0f;
   const float rightNdc =
-      ((sys.destx[id] + sys.destwidth[id]) / screenWidth) * 2.0f - 1.0f;
-  const float topNdc = 1.0f - (sys.destheight[id] / screenHeight) * 2.0f;
+      ((sys.destx[slot] + sys.destwidth[slot]) / screenWidth) * 2.0f - 1.0f;
+  const float topNdc = 1.0f - (sys.destheight[slot] / screenHeight) * 2.0f;
   const float bottomNdc =
-      1.0f - ((sys.desty[id] + sys.destheight[id]) / screenHeight) * 2.0f;
+      1.0f - ((sys.desty[slot] + sys.destheight[slot]) / screenHeight) * 2.0f;
 
   const float vertices[6 * 4] = {
       leftNdc, topNdc, 0.0f,     0.0f,      rightNdc, topNdc,
@@ -314,7 +356,7 @@ void RenderProcTextureObject(const sabre::core::GlobalContext &gctx,
 
   glUseProgram(gQuadRenderer.shaderProgram);
   glActiveTexture(GL_TEXTURE0);
-  glBindTexture(GL_TEXTURE_2D, sys.glTextureId[id]);
+  glBindTexture(GL_TEXTURE_2D, sys.glTextureId[slot]);
   if (gQuadRenderer.textureUniformLoc >= 0) {
     glUniform1i(gQuadRenderer.textureUniformLoc, 0);
   }
@@ -371,7 +413,7 @@ uint32_t getFreeTextureHandle(TextureRectSystem &sys) {
   }
 
   // Target the next dense SoA tail slot before pushing new texture data
-  const uint32_t newSlotIndex = static_cast<uint32_t>(sys.glTextureId.size());
+  const uint32_t newSlotIndex = static_cast<uint32_t>(sys.slotToHandle.size());
 
   // Grow handleToSlot to fit handleId and map it to newSlotIndex
   if (handleId >= sys.handleToSlot.size()) {
@@ -415,7 +457,8 @@ uint32_t getSlot(TextureRectSystem &sys, uint32_t handle) {
   }
 
   const uint32_t slotIndex = sys.handleToSlot[handle];
-  if (slotIndex == kInvalidSlot || slotIndex >= sys.glTextureId.size()) {
+  if (slotIndex == kInvalidSlot || slotIndex >= sys.slotToHandle.size() ||
+      sys.slotToHandle[slotIndex] != handle) {
     return kInvalidSlot;
   }
 

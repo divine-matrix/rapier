@@ -26,14 +26,12 @@ struct TextureRectSystem {
   std::vector<uint32_t> handleToSlot;
   std::vector<uint32_t> slotToHandle;
   // NOTE: Basic metadata for texture
-  std::vector<float> destx;
-  std::vector<float> desty;
-  std::vector<float> destwidth;
-  std::vector<float> destheight;
+  std::vector<core::Transform> transform;
   std::vector<uint32_t> width;
   std::vector<uint32_t> height;
   std::vector<sabre::core::TextureFilterMode> filterMode;
   std::vector<bool> isDirty;
+  std::vector<bool> isRendered;
   // NOTE: Texture buffer stuff
   std::vector<TextureBuffer> buffers;
   // Currently unused
@@ -51,7 +49,8 @@ struct RenderRect {
 struct TextureRect {
   uint32_t width = 0;
   uint32_t height = 0;
-  sabre::core::TextureFilterMode filterMode = sabre::core::TextureFilterMode::NEAREST;
+  sabre::core::TextureFilterMode filterMode =
+      sabre::core::TextureFilterMode::NEAREST;
   std::vector<uint32_t> textureBuffer;
   RenderRect renderRect{};
   GLuint glTextureId = 0;
@@ -79,17 +78,19 @@ uint32_t CreateTextureRect(sabre::core::GlobalContext &gctx,
 
 TextureRect getData(uint32_t idx);
 
-void setTextureBuffer(TextureRectSystem &sys, std::vector<uint32_t> buffer,
-                      uint32_t idx);
+void setTextureBuffer(TextureRectSystem &sys,
+                      const std::vector<uint32_t> buffer, uint32_t idx);
 
 void uploadTextureBuffer(TextureRectSystem &sys, uint32_t id);
 
-void RenderProcTextureObject(const sabre::core::GlobalContext &gctx,
-                             SDL_Window *window, TextureRectSystem &sys,
-                             uint32_t id);
+void RenderTextureRect(const sabre::core::GlobalContext &gctx,
+                       SDL_Window *window, TextureRectSystem &sys, uint32_t id);
+
+void RenderTextureRects(const sabre::core::GlobalContext &gctx,
+                        SDL_Window *window, TextureRectSystem &sys);
 
 void shutdownProcTextureRenderer();
 
-void destroyProcTextureObject(TextureRect &procTex);
+void destroyTextureRect(TextureRectSystem &sys, uint32_t id);
 
 } // namespace sabre::render

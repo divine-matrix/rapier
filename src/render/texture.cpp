@@ -1,35 +1,43 @@
+
 #include "sabre/render/texture.h"
 #include "sabre/core/core.h"
 #include <cstdint>
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 #include <iostream>
 #include <string>
-#include <sys/types.h>
 #include <vector>
 
-// Main namespace
 namespace sabre::render {
-// Private namespace, so no other files can use stuff here
 namespace {
 
-// FIX: Default shader paths resolved relative to gctx.project_dir by
-// LoadFile
 constexpr const char *kDefaultVertShaderPath = "shaders/proc_texture.vert";
 constexpr const char *kDefaultFragShaderPath = "shaders/proc_texture.frag";
 
-// Defines container for shared OpenGL quad renderer objects
+// 1. Static centered unit quad (-0.5 to 0.5) with top-left (0,0) UVs
+constexpr float kUnitQuadVertices[6 * 4] = {
+    -0.5f, -0.5f, 0.0f, 0.0f, // Top-Left
+    0.5f,  -0.5f, 1.0f, 0.0f, // Top-Right
+    0.5f,  0.5f,  1.0f, 1.0f, // Bottom-Right
+
+    -0.5f, -0.5f, 0.0f, 0.0f, // Top-Left
+    0.5f,  0.5f,  1.0f, 1.0f, // Bottom-Right
+    -0.5f, 0.5f,  0.0f, 1.0f  // Bottom-Left
+};
+
 struct CoreQuadRenderer {
   bool initialized = false;
   GLuint shaderProgram = 0;
   GLuint vao = 0;
   GLuint vbo = 0;
-  // -1 is not found
   GLint textureUniformLoc = -1;
+  GLint projectionUniformLoc = -1; // Added cached uniform location
+  GLint modelUniformLoc = -1;      // Added cached uniform location
 };
 
-// creates core instance of CoreQuadRenderer
 CoreQuadRenderer gQuadRenderer{};
 
-// Converts sabre TextureFilterMode to glFilterMode
 GLenum toGlFilterMode(sabre::core::TextureFilterMode mode) {
   switch (mode) {
   case sabre::core::TextureFilterMode::LINEAR:
@@ -41,31 +49,22 @@ GLenum toGlFilterMode(sabre::core::TextureFilterMode mode) {
   }
 }
 
-// Compiles shader from path
 GLuint compileShaderFromFile(const sabre::core::GlobalContext &gctx,
                              GLenum shaderType, const char *shaderPath) {
-  // FIX: Load shader source using LoadFile
   const std::string sourceStr = LoadFile(gctx, shaderPath);
-  // Checks whether loading returned nothing, and returns error if so
   if (sourceStr.empty()) {
     std::cerr << "Failed to load shader file via LoadFile: " << shaderPath
               << "\n";
     return 0;
   }
-  // Shader source text
+
   const char *sourcePtr = sourceStr.c_str();
-  // gets shader id for this shader
   const GLuint shaderId = glCreateShader(shaderType);
-  // attaches shader source to above shader id
   glShaderSource(shaderId, 1, &sourcePtr, nullptr);
-  // compiles shader source
   glCompileShader(shaderId);
 
-  // prepare variable for whether it is compiled or not
   GLint compiled = GL_FALSE;
-  // gets if it is compiled and changes variable by reference
   glGetShaderiv(shaderId, GL_COMPILE_STATUS, &compiled);
-  // checks if compiled is true, if it isn't, return error message
   if (compiled == GL_FALSE) {
     GLint logLength = 0;
     glGetShaderiv(shaderId, GL_INFO_LOG_LENGTH, &logLength);
@@ -73,28 +72,23 @@ GLuint compileShaderFromFile(const sabre::core::GlobalContext &gctx,
     glGetShaderInfoLog(shaderId, logLength, nullptr, log.data());
     std::cerr << "Shader compile failed (" << shaderPath << "): " << log
               << "\n";
-    // makes the shader object not leak
     glDeleteShader(shaderId);
     return 0;
   }
-  // on success, return shader id
   return shaderId;
 }
 
-// Initializes the shared quad renderer if it has not yet been initialized
 bool ensureCoreQuadRenderer(const sabre::core::GlobalContext &gctx) {
-  // cancels if it is already initialized
   if (gQuadRenderer.initialized) {
     return true;
   }
 
-  // compiles vertex shader, and fails if compilation fails
   const GLuint vertShader =
       compileShaderFromFile(gctx, GL_VERTEX_SHADER, kDefaultVertShaderPath);
   if (vertShader == 0) {
     return false;
   }
-  // compiles fragment shader, fails if compilation fails
+
   const GLuint fragShader =
       compileShaderFromFile(gctx, GL_FRAGMENT_SHADER, kDefaultFragShaderPath);
   if (fragShader == 0) {
@@ -102,23 +96,16 @@ bool ensureCoreQuadRenderer(const sabre::core::GlobalContext &gctx) {
     return false;
   }
 
-  // creates program with ID program
   const GLuint program = glCreateProgram();
-  // attaches shaders to program
   glAttachShader(program, vertShader);
   glAttachShader(program, fragShader);
-  // binds attributes?
   glBindAttribLocation(program, 0, "aPos");
   glBindAttribLocation(program, 1, "aTexCoord");
-  // links attached shaders into executable gpu program
   glLinkProgram(program);
 
-  // deletes shaders so they don't leak
   glDeleteShader(vertShader);
   glDeleteShader(fragShader);
 
-  // does same as in ensureCoreQuadRenderer, checks if program linked, if not,
-  // fails
   GLint linked = GL_FALSE;
   glGetProgramiv(program, GL_LINK_STATUS, &linked);
   if (linked == GL_FALSE) {
@@ -127,25 +114,20 @@ bool ensureCoreQuadRenderer(const sabre::core::GlobalContext &gctx) {
     std::string log(static_cast<size_t>(logLength > 1 ? logLength : 1), '\0');
     glGetProgramInfoLog(program, logLength, nullptr, log.data());
     std::cerr << "Shader link failed: " << log << "\n";
-    // frees failed program object
     glDeleteProgram(program);
-    // quits function
     return false;
   }
 
-  // initializes ids for vao and vbo
   GLuint vao = 0;
   GLuint vbo = 0;
-  // generates vertex array into vao
   glGenVertexArrays(1, &vao);
-  // generates vertex buffer into vbo
   glGenBuffers(1, &vbo);
 
-  // binds vertex array
   glBindVertexArray(vao);
   glBindBuffer(GL_ARRAY_BUFFER, vbo);
-  glBufferData(GL_ARRAY_BUFFER, sizeof(float) * 6 * 4, nullptr,
-               GL_DYNAMIC_DRAW);
+  // 2. Upload kUnitQuadVertices once using GL_STATIC_DRAW
+  glBufferData(GL_ARRAY_BUFFER, sizeof(kUnitQuadVertices), kUnitQuadVertices,
+               GL_STATIC_DRAW);
 
   glEnableVertexAttribArray(0);
   glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4,
@@ -161,7 +143,11 @@ bool ensureCoreQuadRenderer(const sabre::core::GlobalContext &gctx) {
   gQuadRenderer.shaderProgram = program;
   gQuadRenderer.vao = vao;
   gQuadRenderer.vbo = vbo;
+  // 3. Cache all uniform locations at startup
   gQuadRenderer.textureUniformLoc = glGetUniformLocation(program, "uTexture");
+  gQuadRenderer.projectionUniformLoc =
+      glGetUniformLocation(program, "projection");
+  gQuadRenderer.modelUniformLoc = glGetUniformLocation(program, "model");
   gQuadRenderer.initialized = true;
   return true;
 }
@@ -174,8 +160,6 @@ void initializeTextureObject(TextureRect &procTex, uint32_t width,
   procTex.filterMode = filterMode;
   procTex.textureBuffer.assign(static_cast<size_t>(width) * height,
                                0xFF000000u);
-  procTex.renderRect = {0.0f, 0.0f, static_cast<float>(width),
-                        static_cast<float>(height)};
   procTex.isDirty = true;
 
   if (procTex.glTextureId == 0) {
@@ -197,7 +181,6 @@ void initializeTextureObject(TextureRect &procTex, uint32_t width,
 
 } // namespace
 
-// Creates a texture in the system and returns its handle.
 uint32_t CreateTextureRect(sabre::core::GlobalContext &gctx,
                            TextureRectSystem &sys, uint32_t width,
                            uint32_t height) {
@@ -211,49 +194,28 @@ uint32_t CreateTextureRect(sabre::core::GlobalContext &gctx,
   initializeTextureObject(procTex, width, height, gctx.defaultFilterMode);
 
   const size_t slotSize = static_cast<size_t>(slot) + 1;
-  sys.destx.resize(slotSize);
-  sys.desty.resize(slotSize);
-  sys.destwidth.resize(slotSize);
-  sys.destheight.resize(slotSize);
-  sys.width.resize(slotSize);
-  sys.height.resize(slotSize);
-  sys.filterMode.resize(slotSize);
-  sys.isDirty.resize(slotSize);
-  sys.buffers.resize(slotSize);
-  sys.glTextureId.resize(slotSize);
-  
+  // 4. Resize sys.transform instead of removed destx/desty/destwidth/destheight
+  if (sys.transform.size() < slotSize) {
+    sys.transform.resize(slotSize);
+    sys.width.resize(slotSize);
+    sys.height.resize(slotSize);
+    sys.filterMode.resize(slotSize);
+    sys.isDirty.resize(slotSize);
+    sys.buffers.resize(slotSize);
+    sys.glTextureId.resize(slotSize);
+    sys.isRendered.resize(slotSize);
+  }
 
-  sys.destx[slot] = procTex.renderRect.x;
-  sys.desty[slot] = procTex.renderRect.y;
-  sys.destwidth[slot] = procTex.renderRect.width;
-  sys.destheight[slot] = procTex.renderRect.height;
+  sys.transform[slot] = core::Transform{};
   sys.width[slot] = procTex.width;
   sys.height[slot] = procTex.height;
   sys.filterMode[slot] = procTex.filterMode;
   sys.isDirty[slot] = procTex.isDirty;
   sys.buffers[slot].buffer = std::move(procTex.textureBuffer);
   sys.glTextureId[slot] = procTex.glTextureId;
+  sys.isRendered[slot] = true;
   return handle;
 }
-
-// Deprecated
-// void setPixelColor(TextureRect &procTex, uint32_t xCoord, uint32_t yCoord,
-//                    uint8_t redVal, uint8_t greenVal, uint8_t blueVal,
-//                    uint8_t alphaVal) {
-//   if (xCoord >= procTex.width || yCoord >= procTex.height) {
-//     return;
-//   }
-
-//   const uint32_t packedColor = (static_cast<uint32_t>(alphaVal) << 24) |
-//                                (static_cast<uint32_t>(blueVal) << 16) |
-//                                (static_cast<uint32_t>(greenVal) << 8) |
-//                                static_cast<uint32_t>(redVal);
-
-//   procTex.textureBuffer[static_cast<size_t>(yCoord) * procTex.width + xCoord]
-//   =
-//       packedColor;
-//   procTex.isDirty = true;
-// }
 
 void setTextureBuffer(TextureRectSystem &sys, std::vector<uint32_t> buffer,
                       uint32_t id) {
@@ -264,17 +226,18 @@ void setTextureBuffer(TextureRectSystem &sys, std::vector<uint32_t> buffer,
     return;
   }
 
-  // Checks if the buffer provided is the same size as the original buffer
   if (buffer.size() == sys.buffers[idx].buffer.size()) {
-    sys.buffers[idx].buffer = buffer;
+    std::copy(buffer.begin(), buffer.end(), sys.buffers[idx].buffer.begin());
+
     sys.isDirty[idx] = true;
-    uploadTextureBuffer(sys, idx);
-  } else { // throw error if not
+    // Note: pass `id` (the handle), not `idx` (the slot), to
+    // uploadTextureBuffer!
+    uploadTextureBuffer(sys, id);
+  } else {
     std::cerr << "Buffer of incorrect size provided to setTextureBuffer. "
                  "Original buffer size: "
               << sys.buffers[idx].buffer.size()
               << "B, provided buffer size: " << buffer.size() << std::endl;
-    return;
   }
 }
 
@@ -293,23 +256,22 @@ void uploadTextureBuffer(TextureRectSystem &sys, uint32_t id) {
   }
 
   glBindTexture(GL_TEXTURE_2D, sys.glTextureId[slot]);
-  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0,
-                  static_cast<GLsizei>(sys.width[slot]),
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei>(sys.width[slot]),
                   static_cast<GLsizei>(sys.height[slot]), GL_RGBA,
                   GL_UNSIGNED_BYTE, sys.buffers[slot].buffer.data());
   glBindTexture(GL_TEXTURE_2D, 0);
   sys.isDirty[slot] = false;
 }
 
-void RenderProcTextureObject(const sabre::core::GlobalContext &gctx,
-                             SDL_Window *window, TextureRectSystem &sys,
-                             uint32_t id) {
+void RenderTextureRect(const sabre::core::GlobalContext &gctx,
+                       SDL_Window *window, TextureRectSystem &sys,
+                       uint32_t id) {
   const uint32_t slot = getSlot(sys, id);
+  // 5. Validate against sys.transform instead of destx/desty
   if (slot == kInvalidSlot || slot >= sys.width.size() ||
       slot >= sys.height.size() || slot >= sys.glTextureId.size() ||
-      slot >= sys.destx.size() || slot >= sys.desty.size() ||
-      slot >= sys.destwidth.size() || slot >= sys.destheight.size()) {
-    sabre::log::error("RenderProcTextureObject: Invalid texture handle");
+      slot >= sys.transform.size()) {
+    sabre::log::error("RenderTextureRect: Invalid texture handle");
     return;
   }
 
@@ -333,28 +295,31 @@ void RenderProcTextureObject(const sabre::core::GlobalContext &gctx,
 
   const float screenWidth = static_cast<float>(pixelW);
   const float screenHeight = static_cast<float>(pixelH);
-
-  const float leftNdc = (sys.destx[slot] / screenWidth) * 2.0f - 1.0f;
-  const float rightNdc =
-      ((sys.destx[slot] + sys.destwidth[slot]) / screenWidth) * 2.0f - 1.0f;
-  const float topNdc = 1.0f - (sys.destheight[slot] / screenHeight) * 2.0f;
-  const float bottomNdc =
-      1.0f - ((sys.desty[slot] + sys.destheight[slot]) / screenHeight) * 2.0f;
-
-  const float vertices[6 * 4] = {
-      leftNdc, topNdc, 0.0f,     0.0f,      rightNdc, topNdc,
-      1.0f,    0.0f,   rightNdc, bottomNdc, 1.0f,     1.0f,
-
-      leftNdc, topNdc, 0.0f,     0.0f,      rightNdc, bottomNdc,
-      1.0f,    1.0f,   leftNdc,  bottomNdc, 0.0f,     1.0f};
+  const core::Transform &t = sys.transform[slot];
 
   glViewport(0, 0, pixelW, pixelH);
-
-  glBindBuffer(GL_ARRAY_BUFFER, gQuadRenderer.vbo);
-  glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(vertices), vertices);
-  glBindBuffer(GL_ARRAY_BUFFER, 0);
-
   glUseProgram(gQuadRenderer.shaderProgram);
+
+  // 6. Build projection and per-slot model matrix
+  const glm::mat4 projection =
+      glm::ortho(0.0f, screenWidth, screenHeight, 0.0f, -1.0f, 1.0f);
+
+  glm::mat4 model = glm::mat4(1.0f);
+  model = glm::translate(model, glm::vec3(t.x, t.y, t.z));
+  model = glm::rotate(model, glm::radians(t.rot), glm::vec3(0.0f, 0.0f, 1.0f));
+  model = glm::scale(
+      model, glm::vec3(static_cast<float>(sys.width[slot]) * t.scaleX,
+                       static_cast<float>(sys.height[slot]) * t.scaleY, 1.0f));
+
+  if (gQuadRenderer.projectionUniformLoc >= 0) {
+    glUniformMatrix4fv(gQuadRenderer.projectionUniformLoc, 1, GL_FALSE,
+                       glm::value_ptr(projection));
+  }
+  if (gQuadRenderer.modelUniformLoc >= 0) {
+    glUniformMatrix4fv(gQuadRenderer.modelUniformLoc, 1, GL_FALSE,
+                       glm::value_ptr(model));
+  }
+
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, sys.glTextureId[slot]);
   if (gQuadRenderer.textureUniformLoc >= 0) {
@@ -383,24 +348,51 @@ void shutdownProcTextureRenderer() {
     gQuadRenderer.shaderProgram = 0;
   }
   gQuadRenderer.textureUniformLoc = -1;
+  gQuadRenderer.projectionUniformLoc = -1;
+  gQuadRenderer.modelUniformLoc = -1;
   gQuadRenderer.initialized = false;
 }
 
-void destroyProcTextureObject(TextureRect &procTex) {
-  if (procTex.glTextureId != 0) {
-    glDeleteTextures(1, &procTex.glTextureId);
-    procTex.glTextureId = 0;
+void destroyTextureRect(TextureRectSystem &sys, uint32_t id) {
+  const uint32_t slot = getSlot(sys, id);
+  if (slot == kInvalidSlot) {
+    sabre::log::error("destroyProcTextureObject: Invalid texture handle");
+    return;
   }
-  procTex.textureBuffer.clear();
-  procTex.width = 0;
-  procTex.height = 0;
-  procTex.isDirty = false;
+
+  // 1. Delete the GPU texture object
+  if (slot < sys.glTextureId.size() && sys.glTextureId[slot] != 0) {
+    glDeleteTextures(1, &sys.glTextureId[slot]);
+    sys.glTextureId[slot] = 0;
+  }
+
+  // 2. Clear CPU pixel buffer and reset metadata for this slot
+  if (slot < sys.buffers.size()) {
+    sys.buffers[slot].buffer.clear();
+  }
+  if (slot < sys.width.size()) {
+    sys.width[slot] = 0;
+  }
+  if (slot < sys.height.size()) {
+    sys.height[slot] = 0;
+  }
+  if (slot < sys.isDirty.size()) {
+    sys.isDirty[slot] = false;
+  }
+  if (slot < sys.isRendered.size()) {
+    sys.isRendered[slot] = false;
+  }
+  if (slot < sys.transform.size()) {
+    sys.transform[slot] = core::Transform{};
+  }
+
+  // 3. Recycle the handle and unmap the slot
+  releaseTextureHandle(sys, id);
 }
 
 uint32_t getFreeTextureHandle(TextureRectSystem &sys) {
   uint32_t handleId = kInvalidHandle;
 
-  // Reuse a freed handle before issuing a new one from currentHandle
   if (!sys.freeHandles.empty()) {
     handleId = sys.freeHandles.back();
     sys.freeHandles.pop_back();
@@ -412,16 +404,13 @@ uint32_t getFreeTextureHandle(TextureRectSystem &sys) {
     ++sys.currentHandle;
   }
 
-  // Target the next dense SoA tail slot before pushing new texture data
   const uint32_t newSlotIndex = static_cast<uint32_t>(sys.slotToHandle.size());
 
-  // Grow handleToSlot to fit handleId and map it to newSlotIndex
   if (handleId >= sys.handleToSlot.size()) {
     sys.handleToSlot.resize(static_cast<size_t>(handleId) + 1, kInvalidSlot);
   }
   sys.handleToSlot[handleId] = newSlotIndex;
 
-  // Grow slotToHandle to fit newSlotIndex and map it back to handleId
   if (newSlotIndex >= sys.slotToHandle.size()) {
     sys.slotToHandle.resize(static_cast<size_t>(newSlotIndex) + 1,
                             kInvalidHandle);
@@ -440,7 +429,7 @@ void releaseTextureHandle(TextureRectSystem &sys, uint32_t handle) {
 
   const uint32_t slot = sys.handleToSlot[handle];
   if (slot == kInvalidSlot) {
-    return; // Already released; avoid double-free and invalid slot indexing
+    return;
   }
 
   if (slot < sys.slotToHandle.size()) {
@@ -449,7 +438,7 @@ void releaseTextureHandle(TextureRectSystem &sys, uint32_t handle) {
   sys.handleToSlot[handle] = kInvalidSlot;
   sys.freeHandles.push_back(handle);
 }
-// Gets slot associated with handle
+
 uint32_t getSlot(TextureRectSystem &sys, uint32_t handle) {
   if (handle >= sys.handleToSlot.size()) {
     sabre::log::error("Handle does not have correlated slot");
@@ -469,9 +458,103 @@ uint32_t getHandle(TextureRectSystem &texSystem, uint32_t slot) {
   if (slot >= texSystem.slotToHandle.size()) {
     return kInvalidHandle;
   }
-
-  // Return the handle ID stored for this slot
   return texSystem.slotToHandle[slot];
+}
+
+void RenderTextureRects(const sabre::core::GlobalContext &gctx,
+                        SDL_Window *window, TextureRectSystem &sys) {
+  if (!window || sys.slotToHandle.empty()) {
+    return;
+  }
+
+  int pixelW = 0;
+  int pixelH = 0;
+  SDL_GetWindowSizeInPixels(window, &pixelW, &pixelH);
+  if (pixelW <= 0 || pixelH <= 0) {
+    return;
+  }
+
+  if (!ensureCoreQuadRenderer(gctx)) {
+    return;
+  }
+
+  const float screenWidth = static_cast<float>(pixelW);
+  const float screenHeight = static_cast<float>(pixelH);
+
+  // 1. Set viewport, shader, projection, and VAO ONCE for the entire frame
+  glViewport(0, 0, pixelW, pixelH);
+
+  // Clear previous frame and enable alpha transparency for PNG/procedural edges
+  glClearColor(0.05f, 0.05f, 0.08f, 1.0f);
+  glClear(GL_COLOR_BUFFER_BIT);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+  glUseProgram(gQuadRenderer.shaderProgram);
+
+  const glm::mat4 projection =
+      glm::ortho(0.0f, screenWidth, screenHeight, 0.0f, -1.0f, 1.0f);
+  if (gQuadRenderer.projectionUniformLoc >= 0) {
+    glUniformMatrix4fv(gQuadRenderer.projectionUniformLoc, 1, GL_FALSE,
+                       glm::value_ptr(projection));
+  }
+
+  glActiveTexture(GL_TEXTURE0);
+  if (gQuadRenderer.textureUniformLoc >= 0) {
+    glUniform1i(gQuadRenderer.textureUniformLoc, 0);
+  }
+
+  glBindVertexArray(gQuadRenderer.vao);
+
+  // Track currently bound texture to skip redundant glBindTexture calls
+  GLuint boundTexture = 0;
+  const uint32_t slotCount = static_cast<uint32_t>(sys.slotToHandle.size());
+
+  // 2. Iterate through all slots
+  for (uint32_t slot = 0; slot < slotCount; ++slot) {
+    const uint32_t handle = sys.slotToHandle[slot];
+
+    // Skip freed handles, disabled textures, or invalid dimensions
+    if (handle == kInvalidHandle || slot >= sys.isRendered.size() ||
+        !sys.isRendered[slot] || sys.width[slot] == 0 ||
+        sys.height[slot] == 0 || sys.glTextureId[slot] == 0) {
+      continue;
+    }
+
+    // Upload pixel buffer to GPU if modified this frame
+    if (sys.isDirty[slot]) {
+      uploadTextureBuffer(sys, handle);
+    }
+
+    // Build per-slot model matrix
+    const core::Transform &t = sys.transform[slot];
+    glm::mat4 model = glm::mat4(1.0f);
+    model = glm::translate(model, glm::vec3(t.x, t.y, t.z));
+    model =
+        glm::rotate(model, glm::radians(t.rot), glm::vec3(0.0f, 0.0f, 1.0f));
+    model = glm::scale(
+        model,
+        glm::vec3(static_cast<float>(sys.width[slot]) * t.scaleX,
+                  static_cast<float>(sys.height[slot]) * t.scaleY, 1.0f));
+
+    if (gQuadRenderer.modelUniformLoc >= 0) {
+      glUniformMatrix4fv(gQuadRenderer.modelUniformLoc, 1, GL_FALSE,
+                         glm::value_ptr(model));
+    }
+
+    // Bind texture only if it differs from the previous slot's texture
+    if (boundTexture != sys.glTextureId[slot]) {
+      boundTexture = sys.glTextureId[slot];
+      glBindTexture(GL_TEXTURE_2D, boundTexture);
+    }
+
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+  }
+
+  // 3. Clean up OpenGL state ONCE after drawing all sprites
+  glBindVertexArray(0);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  glUseProgram(0);
 }
 
 } // namespace sabre::render

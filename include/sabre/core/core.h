@@ -19,15 +19,13 @@ struct GlobalContext {
 struct Transform {
   float x;
   float y;
+  float z;
   float rot;
   float scaleX;
   float scaleY;
 };
 
 std::string LoadFile(GlobalContext gctx, const std::string &path);
-
-bool Init(GlobalContext &gctx);
-void Quit();
 
 } // namespace sabre::core
 

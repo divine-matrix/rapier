@@ -16,18 +16,6 @@ std::string LoadFile(GlobalContext gctx, const std::string &path) {
   return content;
 }
 
-bool Init(GlobalContext &gctx) {
-  if (!SDL_Init(gctx.sdl_flags)) {
-    std::cout << "[engine - init] [error] - Failed to initialise SDL"
-              << std::endl;
-    std::cerr << "Failed to initialise SDL";
-    return false;
-  }
-  return true;
-}
-
-void Quit() { SDL_Quit(); }
-
 } // namespace sabre::core
 
 namespace sabre::log {

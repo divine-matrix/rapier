@@ -8,10 +8,13 @@ using WindowID = uint32_t;
 
 namespace sabre::render {
 
+constexpr WindowID kInvalidWindowID = std::numeric_limits<WindowID>::max();
+
 struct Window {
   // Platform Identifiers
   SDL_Window *handle = nullptr;
   std::uint32_t sdl_id = 0; // Added: Derived via SDL_GetWindowID(handle)
+  SDL_GLContext gl_context = nullptr;
 
   // Configuration / Specifications
   std::uint32_t width = 800;
@@ -32,9 +35,10 @@ struct WindowSystemData {
   uint32_t GetWindowIndexBySdlId(WindowID id);
 };
 
-void CreateWindow(WindowSystemData &window_system, const char title[64],
-                        uint32_t width, uint32_t height, uint64_t custom_flags);
+WindowID CreateWindow(WindowSystemData &window_system, const char *title,
+                      uint32_t a_width, uint32_t a_height,
+                      uint64_t custom_flags);
 
 void DestroyWindow(WindowSystemData &window_system, WindowID win_id);
 
-} // namespace sabre::core
+} // namespace sabre::render

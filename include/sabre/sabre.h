@@ -1,5 +1,5 @@
 #pragma once
 
-namespace Sabre {
+namespace sabre {
 const char *version();
 }

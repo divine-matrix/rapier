@@ -1,18 +1,72 @@
 #include "sabre/core/core.h"
-#include "sabre/core/texture.h"
+#include "sabre/render/init.h"
+#include "sabre/render/texture.h"
+#include "sabre/render/window.h"
 #include "sabre/tools/debug.h"
-#include <GL/glew.h>
+#include "sabre/ui/imgui.h"
 #include <SDL3/SDL.h>
 #include <cstdint>
+#include <imgui.h>
 #include <iostream>
+#include <vector>
 
-// NOTE: This entire example script is deprecated and DOES NOT WORK, do not run
-// this.
+namespace {
+
+constexpr uint32_t PackRGBA(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) {
+  return (static_cast<uint32_t>(a) << 24) | (static_cast<uint32_t>(b) << 16) |
+         (static_cast<uint32_t>(g) << 8) | static_cast<uint32_t>(r);
+}
+
+struct DemoControlState {
+  bool animatePattern = true;
+  bool autoRotate = true;
+  float rotationSpeed = 45.0f; // degrees per second
+};
+
+void DrawTextureInspector(sabre::render::TextureRectSystem &sys,
+                          uint32_t texHandle, DemoControlState &state) {
+  ImGui::SetNextWindowPos(ImVec2(16.0f, 16.0f), ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowSize(ImVec2(320.0f, 260.0f), ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowBgAlpha(0.85f);
+
+  if (!ImGui::Begin("Procedural Texture Inspector")) {
+    ImGui::End();
+    return;
+  }
+
+  const uint32_t slot = sabre::render::getSlot(sys, texHandle);
+  if (slot != sabre::render::kInvalidSlot) {
+    ImGui::Text("Handle: %u  |  Slot: %u  |  Size: %ux%u", texHandle, slot,
+                sys.width[slot], sys.height[slot]);
+    ImGui::Separator();
+
+    bool visible = sys.isRendered[slot];
+    if (ImGui::Checkbox("Render Texture", &visible)) {
+      sys.isRendered[slot] = visible;
+    }
+
+    ImGui::Checkbox("Animate XOR Pattern", &state.animatePattern);
+    ImGui::Checkbox("Auto Rotate", &state.autoRotate);
+    if (state.autoRotate) {
+      ImGui::SliderFloat("Spin Speed (deg/s)", &state.rotationSpeed, -360.0f,
+                         360.0f);
+    }
+
+    ImGui::Separator();
+    auto &t = sys.transform[slot];
+    ImGui::DragFloat2("Position (X, Y)", &t.x, 1.0f);
+    ImGui::SliderFloat("Rotation (deg)", &t.rot, -360.0f, 360.0f);
+    ImGui::DragFloat2("Scale (X, Y)", &t.scaleX, 0.05f, 0.1f, 20.0f);
+  }
+
+  ImGui::End();
+}
+
+} // namespace
 
 int main() {
-  sabre::log::warn("This entire example script is deprecated and DOES NOT "
-                   "WORK, do not run this.");
-  sabre::core::GlobalContext gctx;
+  // 1. Initialize core context
+  sabre::core::GlobalContext gctx{};
   gctx.defaultFilterMode = sabre::core::TextureFilterMode::NEAREST;
   gctx.sdl_flags = SDL_INIT_VIDEO;
   gctx.project_dir = "/Users/blockgenie/Documents/_divinematrix/rapier/";
@@ -22,149 +76,135 @@ int main() {
     return 1;
   }
 
-  // FIX: Use OpenGL 3.2 Core Profile (macOS does not support 3.2+ compatibility
-  // profile)
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-  // FIXED: In SDL3, forward compatibility is passed via SDL_GL_CONTEXT_FLAGS
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS,
-                      SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
-  SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+  // 2. Create window & OpenGL context via WindowSystemData
+  sabre::render::WindowSystemData windowSystem{};
+  const uint32_t winId =
+      sabre::render::CreateWindow(windowSystem, "Sabre Procedural Texture Demo",
+                                  960, 600, SDL_WINDOW_RESIZABLE);
 
-  SDL_Window *window =
-      SDL_CreateWindow("Sabre Procedural Texture Demo", 960, 600,
-                       SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
-  if (!window) {
-    std::cerr << "SDL_CreateWindow failed: " << SDL_GetError() << "\n";
+  if (winId == sabre::render::kInvalidWindowID) {
     sabre::core::Quit();
     return 1;
   }
 
-  SDL_GLContext glContext = SDL_GL_CreateContext(window);
-  if (!glContext) {
-    std::cerr << "SDL_GL_CreateContext failed: " << SDL_GetError() << "\n";
-    SDL_DestroyWindow(window);
+  SDL_Window *window = windowSystem.window_pool[winId].handle;
+  SDL_GLContext glContext = windowSystem.window_pool[winId].gl_context;
+
+  // 3. Initialize ImGui via our clean helper
+  if (!sabre::debug::InitImGui(window, glContext)) {
+    std::cerr << "InitImGui failed\n";
+    sabre::render::DestroyWindow(windowSystem, winId);
     sabre::core::Quit();
     return 1;
   }
 
-  SDL_GL_MakeCurrent(window, glContext);
-  SDL_GL_SetSwapInterval(1);
+  // 4. Create the 64x64 procedural texture inside TextureRectSystem
+  constexpr uint32_t kTexWidth = 64;
+  constexpr uint32_t kTexHeight = 64;
 
-  // Required before glewInit() on macOS OpenGL contexts to expose Core Profile
-  // entry points
-  glewExperimental = GL_TRUE;
-  const GLenum glewStatus = glewInit();
-  if (glewStatus != GLEW_OK) {
-    std::cerr << "glewInit failed: " << glewGetErrorString(glewStatus) << "\n";
-    SDL_GL_DestroyContext(glContext);
-    SDL_DestroyWindow(window);
-    sabre::core::Quit();
-    return 1;
+  sabre::render::TextureRectSystem texSystem{};
+  const uint32_t texHandle =
+      sabre::render::CreateTextureRect(gctx, texSystem, kTexWidth, kTexHeight);
+
+  std::vector<uint32_t> pixelBuffer(kTexWidth * kTexHeight, 0xFF000000u);
+
+  // Set initial transform (centered in the right half of the 960x600 window,
+  // scaled 5x to match your old 320x320 renderRect)
+  const uint32_t initialSlot = sabre::render::getSlot(texSystem, texHandle);
+  if (initialSlot != sabre::render::kInvalidSlot) {
+    texSystem.isRendered[initialSlot] = true;
+    auto &t = texSystem.transform[initialSlot];
+    t.x = 600.0f;
+    t.y = 300.0f;
+    t.rot = 0.0f;
+    t.scaleX = 5.0f;
+    t.scaleY = 5.0f;
   }
-  glGetError(); // Clear any benign GL error generated by glewInit
-  IMGUI_CHECKVERSION();
-  ImGui::CreateContext();
-  ImGuiIO &ioRef = ImGui::GetIO();
-  ioRef.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-
-  ImGui_ImplSDL3_InitForOpenGL(window, static_cast<void *>(glContext));
-  ImGui_ImplOpenGL3_Init("#version 150");
-  auto procTex = sabre::core::CreateProcTextureObject(
-      gctx, 64, 64, sabre::core::TextureFilterMode::NEAREST);
-  procTex.renderRect = {120.0f, 90.0f, 320.0f, 320.0f};
 
   uint8_t framePhase = 0;
   bool isRunning = true;
   SDL_Event event{};
+  DemoControlState controlState{};
 
-  sabre::tools::debug::PerfStats perfStats{};
-  sabre::tools::debug::DebugDrawState drawState{};
+  uint64_t lastCounter = SDL_GetPerformanceCounter();
+  const double perfFreq = static_cast<double>(SDL_GetPerformanceFrequency());
 
+  // 5. Main loop
   while (isRunning) {
-    const uint64_t frameStartTicks = SDL_GetPerformanceCounter();
+    sabre::debug::Profiler::Get().BeginFrame();
 
-    // FIX: Forward SDL events to ImGui so UI interaction works
+    const uint64_t nowCounter = SDL_GetPerformanceCounter();
+    const float dt = static_cast<float>((nowCounter - lastCounter) / perfFreq);
+    lastCounter = nowCounter;
+
     while (SDL_PollEvent(&event)) {
-      ImGui_ImplSDL3_ProcessEvent(&event);
+      sabre::debug::ProcessImGuiEvent(event);
       if (event.type == SDL_EVENT_QUIT) {
+        isRunning = false;
+      } else if (event.type == SDL_EVENT_KEY_DOWN &&
+                 event.key.key == SDLK_ESCAPE) {
         isRunning = false;
       }
     }
 
-    ImGui_ImplOpenGL3_NewFrame();
-    ImGui_ImplSDL3_NewFrame();
-    ImGui::NewFrame();
-
-    const uint64_t genStartTicks = SDL_GetPerformanceCounter();
-    if (drawState.animatePattern) {
-      for (uint32_t yCoord = 0; yCoord < procTex.height; ++yCoord) {
-        for (uint32_t xCoord = 0; xCoord < procTex.width; ++xCoord) {
-          const uint8_t redVal =
-              static_cast<uint8_t>((xCoord ^ yCoord) + framePhase);
-          const uint8_t greenVal =
-              static_cast<uint8_t>(xCoord * 4 + framePhase);
-          const uint8_t blueVal = static_cast<uint8_t>(yCoord * 4);
-          sabre::core::setPixelColor(procTex, xCoord, yCoord, redVal, greenVal,
-                                     blueVal, 255);
-        }
+    // Update rotation transform
+    const uint32_t slot = sabre::render::getSlot(texSystem, texHandle);
+    if (slot != sabre::render::kInvalidSlot && controlState.autoRotate) {
+      texSystem.transform[slot].rot += controlState.rotationSpeed * dt;
+      if (texSystem.transform[slot].rot > 360.0f) {
+        texSystem.transform[slot].rot -= 360.0f;
+      } else if (texSystem.transform[slot].rot < -360.0f) {
+        texSystem.transform[slot].rot += 360.0f;
       }
-      ++framePhase;
     }
-    const uint64_t genEndTicks = SDL_GetPerformanceCounter();
 
-    glClearColor(0.10f, 0.12f, 0.16f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
+    // CPU Procedural XOR Pixel Generation + GPU Upload
+    {
+      SABRE_PROFILE_SCOPE("CPU Gen + Upload");
+      if (controlState.animatePattern) {
+        for (uint32_t yCoord = 0; yCoord < kTexHeight; ++yCoord) {
+          for (uint32_t xCoord = 0; xCoord < kTexWidth; ++xCoord) {
+            const uint8_t redVal =
+                static_cast<uint8_t>((xCoord ^ yCoord) + framePhase);
+            const uint8_t greenVal =
+                static_cast<uint8_t>(xCoord * 4 + framePhase);
+            const uint8_t blueVal = static_cast<uint8_t>(yCoord * 4);
 
-    // FIX: Pass gctx so RenderProcTextureObject loads shaders via
-    // LoadFile
-    const uint64_t renderStartTicks = SDL_GetPerformanceCounter();
-    sabre::core::RenderProcTextureObject(gctx, window, procTex);
-    const uint64_t renderEndTicks = SDL_GetPerformanceCounter();
+            pixelBuffer[static_cast<size_t>(yCoord) * kTexWidth + xCoord] =
+                PackRGBA(redVal, greenVal, blueVal, 255);
+          }
+        }
+        ++framePhase;
+        sabre::render::setTextureBuffer(texSystem, pixelBuffer, texHandle);
+      }
+    }
 
-    // FIX: Build debug UI and submit ImGui draw data after procedural texture
-    // draw
-    const uint64_t imguiStartTicks = SDL_GetPerformanceCounter();
-    sabre::tools::debug::draw(gctx, procTex, perfStats, drawState);
-    ImGui::Render();
-    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-    const uint64_t imguiEndTicks = SDL_GetPerformanceCounter();
+    // Render all active textures in TextureRectSystem
+    {
+      SABRE_PROFILE_SCOPE("RenderTextureRects");
+      sabre::render::RenderTextureRects(gctx, window, texSystem);
+    }
 
+    // Build & render ImGui Inspector + Profiler
+    {
+      SABRE_PROFILE_SCOPE("ImGui Debug UI");
+      sabre::debug::BeginImGuiFrame();
+      DrawTextureInspector(texSystem, texHandle, controlState);
+      sabre::debug::Profiler::Get().DrawImGuiWindow();
+      sabre::debug::EndImGuiFrame();
+    }
+
+    sabre::debug::Profiler::Get().EndFrame();
     SDL_GL_SwapWindow(window);
-
-    const uint64_t frameEndTicks = SDL_GetPerformanceCounter();
-
-    // FIX: Smooth timings with an exponential moving average for readable debug
-    // UI
-    constexpr double kSmoothFactor = 0.15;
-    perfStats.cpuGenMs =
-        perfStats.cpuGenMs * (1.0 - kSmoothFactor) +
-        sabre::tools::debug::ticksToMs(genStartTicks, genEndTicks) *
-            kSmoothFactor;
-    perfStats.renderTexMs =
-        perfStats.renderTexMs * (1.0 - kSmoothFactor) +
-        sabre::tools::debug::ticksToMs(renderStartTicks, renderEndTicks) *
-            kSmoothFactor;
-    perfStats.imguiMs =
-        perfStats.imguiMs * (1.0 - kSmoothFactor) +
-        sabre::tools::debug::ticksToMs(imguiStartTicks, imguiEndTicks) *
-            kSmoothFactor;
-    perfStats.frameMs =
-        perfStats.frameMs * (1.0 - kSmoothFactor) +
-        sabre::tools::debug::ticksToMs(frameStartTicks, frameEndTicks) *
-            kSmoothFactor;
   }
-  // FIX: Release cached VAO/VBO/shader before destroying the OpenGL context
-  sabre::core::shutdownProcTextureRenderer();
-  sabre::core::destroyProcTextureObject(procTex);
 
-  ImGui_ImplOpenGL3_Shutdown();
-  ImGui_ImplSDL3_Shutdown();
-  ImGui::DestroyContext();
+  // 6. Clean shutdown
+  sabre::render::shutdownProcTextureRenderer();
+  sabre::render::destroyTextureRect(texSystem, texHandle);
 
-  SDL_GL_DestroyContext(glContext);
-  SDL_DestroyWindow(window);
+  sabre::debug::ShutdownImGui();
+  sabre::render::DestroyWindow(windowSystem, winId);
   sabre::core::Quit();
+
   return 0;
 }

@@ -4,3 +4,5 @@ vcpkg_installed/
 compile_commands.json
 CMakeUserPresets.json
 */.DS_Store
+.DS_Store
+.DS_Store

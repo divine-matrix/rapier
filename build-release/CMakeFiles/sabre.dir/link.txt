@@ -1,0 +1,2 @@
+/Library/Developer/CommandLineTools/usr/bin/ar qc libsabre.a CMakeFiles/sabre.dir/src/rapier.cpp.o CMakeFiles/sabre.dir/src/core/shader.cpp.o CMakeFiles/sabre.dir/src/core/core.cpp.o CMakeFiles/sabre.dir/src/render/texture.cpp.o CMakeFiles/sabre.dir/src/render/window.cpp.o CMakeFiles/sabre.dir/src/render/init.cpp.o CMakeFiles/sabre.dir/src/ui/imgui.cpp.o
+/Library/Developer/CommandLineTools/usr/bin/ranlib libsabre.a

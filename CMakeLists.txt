@@ -3,13 +3,17 @@ project(sabre VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# 1. Include GNUInstallDirs up front so ${CMAKE_INSTALL_INCLUDEDIR} is defined
+include(GNUInstallDirs)
+
 option(sabre_USE_OPENGL "Enable OpenGL support" ON)
 
 find_package(SDL3 CONFIG REQUIRED)
 find_package(imgui CONFIG REQUIRED)
+find_package(glm CONFIG REQUIRED) # 2. Added glm dependency
 if(sabre_USE_OPENGL)
   find_package(OpenGL REQUIRED)
-  find_package(GLEW REQUIRED) # FIX: Added GLEW lookup when OpenGL is enabled
+  find_package(GLEW REQUIRED)
 endif()
 
 add_library(sabre)
@@ -21,10 +25,11 @@ target_include_directories(sabre PUBLIC
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 
 target_compile_features(sabre PUBLIC cxx_std_17)
-target_link_libraries(sabre PUBLIC SDL3::SDL3 imgui::imgui)
+# 3. Link glm::glm publicly so headers/consumers get GLM automatically
+target_link_libraries(sabre PUBLIC SDL3::SDL3 imgui::imgui glm::glm)
 
 if(sabre_USE_OPENGL)
-  target_link_libraries(sabre PUBLIC OpenGL::GL GLEW::GLEW) # FIX: Linked GLEW::GLEW to sabre
+  target_link_libraries(sabre PUBLIC OpenGL::GL GLEW::GLEW)
   target_compile_definitions(sabre PUBLIC sabre_HAS_OPENGL)
   if(APPLE)
     target_compile_options(sabre PRIVATE -Wno-deprecated-declarations)
@@ -39,7 +44,6 @@ endif()
 
 # ---- install / find_package support (only when top-level) ----
 if(PROJECT_IS_TOP_LEVEL)
-  include(GNUInstallDirs)
   include(CMakePackageConfigHelpers)
 
   install(TARGETS sabre EXPORT sabreTargets
@@ -49,6 +53,7 @@ if(PROJECT_IS_TOP_LEVEL)
   install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
   install(EXPORT sabreTargets
+    FILE sabreTargets.cmake
     NAMESPACE sabre::
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/sabre)
 
@@ -61,7 +66,8 @@ if(PROJECT_IS_TOP_LEVEL)
     COMPATIBILITY SameMajorVersion)
 
   install(FILES
-  ${CMAKE_CURRENT_BINARY_DIR}/sabreConfig.cmake
-  ${CMAKE_CURRENT_BINARY_DIR}/sabreConfigVersion.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/sabreConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/sabreConfigVersion.cmake
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/sabre)
 endif()
+

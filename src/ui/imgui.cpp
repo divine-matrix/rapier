@@ -4,7 +4,7 @@
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl3.h>
 
-namespace sabre::debug {
+namespace sabre::ui {
 
 bool InitImGui(SDL_Window *window, SDL_GLContext gl_context) {
   if (!window || !gl_context) {
@@ -58,4 +58,4 @@ void ShutdownImGui() {
   ImGui::DestroyContext();
 }
 
-} // namespace sabre::debug
+} // namespace sabre::ui

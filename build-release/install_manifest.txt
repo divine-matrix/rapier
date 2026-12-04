@@ -1,0 +1,16 @@
+/Users/blockgenie/Documents/_divinematrix/rapier/install/sabre-release/lib/libsabre.a
+/Users/blockgenie/Documents/_divinematrix/rapier/install/sabre-release/include/sabre/sabre.h
+/Users/blockgenie/Documents/_divinematrix/rapier/install/sabre-release/include/sabre/ui/imgui.h
+/Users/blockgenie/Documents/_divinematrix/rapier/install/sabre-release/include/sabre/tools/perlin.h
+/Users/blockgenie/Documents/_divinematrix/rapier/install/sabre-release/include/sabre/tools/debug.h
+/Users/blockgenie/Documents/_divinematrix/rapier/install/sabre-release/include/sabre/.DS_Store
+/Users/blockgenie/Documents/_divinematrix/rapier/install/sabre-release/include/sabre/core/core.h
+/Users/blockgenie/Documents/_divinematrix/rapier/install/sabre-release/include/sabre/core/shader.h
+/Users/blockgenie/Documents/_divinematrix/rapier/install/sabre-release/include/sabre/render/window.h
+/Users/blockgenie/Documents/_divinematrix/rapier/install/sabre-release/include/sabre/render/texture.h
+/Users/blockgenie/Documents/_divinematrix/rapier/install/sabre-release/include/sabre/render/init.h
+/Users/blockgenie/Documents/_divinematrix/rapier/install/sabre-release/include/.DS_Store
+/Users/blockgenie/Documents/_divinematrix/rapier/install/sabre-release/lib/cmake/sabre/sabreTargets.cmake
+/Users/blockgenie/Documents/_divinematrix/rapier/install/sabre-release/lib/cmake/sabre/sabreTargets-release.cmake
+/Users/blockgenie/Documents/_divinematrix/rapier/install/sabre-release/lib/cmake/sabre/sabreConfig.cmake
+/Users/blockgenie/Documents/_divinematrix/rapier/install/sabre-release/lib/cmake/sabre/sabreConfigVersion.cmake

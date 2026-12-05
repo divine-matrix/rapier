@@ -4,7 +4,11 @@ Project devlogs are on [my youtube channel](https://www.youtube.com/@divinematri
 
 ---
 Sabre is a custom game engine designed by me. This is my first project using OpenGL for rendering, and a data-oriented design architecture. It is currently in the beta design stage, where I currently only have basic rendering implemented, and am working on implementing other things.  
-My current system for windows also falls short, as the builtin window code, *doesnt work* and you cannot draw to it with the rest of the rendering code.
+## Changelog
+### Version 1.5 - TextureRect
+The `TextureRect` system is now complete. It batch renders everything and the handle system works. The `Transform` component also now works, with compatibility with `TextureRect`.
+### Version 1.6 - WindowSystem
+Excitingly, as of v1.6, you can now use Sabre without any rendering glue code, on its own entirely. All of the initialisation code is self contained, although I am not happy with the structure of it yet. I am considering having the `Init` function return a window, but more on that in future updates.
 ## Roadmap
 > A roadmap video and diagram will be coming out on my youtube channel.  
 

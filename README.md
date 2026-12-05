@@ -8,8 +8,8 @@ My current system for windows also falls short, as the builtin window code, *doe
 ## Roadmap
 > A roadmap video and diagram will be coming out on my youtube channel.  
 
-v1.5 - (finished) Finish implementing TextureRect, and TextureRectSystem.  
-v1.6 - (finished) Update and refactor the original window system, to integrate with OpenGl.  
-v1.7 - (current) Create Path2D component, and make rendering work, with Path2DSystem.  
+_v1.5 - (finished) Finish implementing TextureRect, and TextureRectSystem._  
+_v1.6 - (finished) Update and refactor the original window system, to integrate with OpenGl._  
+**v1.7 - (current) Create Path2D component, and make rendering work, with Path2DSystem.**  
 v1.8 - Work on image loading, and try to implement a Sprite2D object.  
 v1.9 - Create a Custom shader mode for TextureRect, probably will be called ShaderRect

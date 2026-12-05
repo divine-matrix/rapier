@@ -1,5 +1,5 @@
-Info: Project is called Sabre, not Rapier
-# Sabre
+
+# Sabre Game Engine
 Project devlogs are on [my youtube channel](https://www.youtube.com/@divinematrix4z).  
 
 ---

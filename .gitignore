@@ -1,9 +1,11 @@
 build/
 build-release/
+install/
 vcpkg_installed/
 .cache/
 compile_commands.json
+CMakeCache.txt
+CMakeFiles/
 CMakeUserPresets.json
-*/.DS_Store
-.DS_Store
+**/.DS_Store
 .DS_Store
